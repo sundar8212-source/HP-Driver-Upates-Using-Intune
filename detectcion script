@@ -1,0 +1,38 @@
+####################################
+## HP Driver Update - Detection   ##
+####################################
+
+$ParentFolderName = "Contoso"       # Must match remediation script
+$ChildFolderName  = "HP_Driver_Updates"  # Must match remediation script
+$ParentRegPath    = "HKLM:\SOFTWARE\$ParentFolderName\$ChildFolderName"
+
+# How many hours since last SUCCESSFUL run before we trigger again
+# Should loosely align with your Intune schedule (e.g. 24hrs for daily)
+[int]$MaxAgeHours = 24
+
+try {
+    $RegData = Get-ItemProperty -Path $ParentRegPath -ErrorAction Stop
+
+    $ExecutionStatus = $RegData.ExecutionStatus
+    $Timestamp       = $RegData.Timestamp | Get-Date -ErrorAction SilentlyContinue
+
+    # If last run was Completed and within the acceptable window, we're healthy
+    if ($ExecutionStatus -eq "Completed" -and $null -ne $Timestamp) {
+        $HoursSinceRun = ((Get-Date) - $Timestamp).TotalHours
+        if ($HoursSinceRun -le $MaxAgeHours) {
+            Write-Output "Healthy - Last run: $Timestamp | Status: $ExecutionStatus"
+            Exit 0   # No remediation needed
+        } else {
+            Write-Output "Stale - Last run was $([math]::Round($HoursSinceRun,1)) hours ago"
+            Exit 1   # Trigger remediation
+        }
+    } else {
+        Write-Output "Not healthy - Status: $ExecutionStatus"
+        Exit 1       # Trigger remediation
+    }
+}
+catch {
+    # Registry key doesn't exist yet - never run before
+    Write-Output "No registry data found - first run"
+    Exit 1           # Trigger remediation
+}
